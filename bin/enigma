@@ -315,6 +315,7 @@ cmd_help() {
   echo -e "    ${BOLD}nudge${RST} <name> [msg]      Nudge a stuck agent"
   echo -e "    ${BOLD}memory${RST} [search|list]    Memory operations"
   echo -e "    ${BOLD}skills${RST} [list|info]      Skill management"
+  echo -e "    ${BOLD}gen${RST} [path]               Generate CLAUDE.md from memory"
   echo -e "    ${BOLD}version${RST}                 Print version"
   echo
   echo -e "  ${DIM}Phase: Crystal Maiden (Foundation)${RST}"
@@ -333,6 +334,7 @@ case "$cmd" in
   nudge|n)  cmd_nudge "$@" ;;
   memory|m) cmd_memory "$@" ;;
   skills|sk) cmd_skills "$@" ;;
+  gen|g)    bash "$(dirname "$(readlink -f "$0")")/enigma-gen" "$@" ;;
   version|v) cmd_version ;;
   help|h|-h|--help) cmd_help ;;
   *)

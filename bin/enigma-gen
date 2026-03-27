@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# enigma-gen — Generate CLAUDE.md from Sifr memory + project context
+# Part of Enigma Phase 1 (Crystal Maiden)
+#
+# Usage: enigma gen [project-path]
+# Generates a CLAUDE.md with project-specific instructions derived from
+# memory, recent corrections, and detected patterns.
+
+set -euo pipefail
+
+SIFR_DB="$HOME/.claude/sifr/sifr.db"
+PROJECT_PATH="${1:-.}"
+PROJECT_PATH="$(cd "$PROJECT_PATH" && pwd)"
+PROJECT_NAME="$(basename "$PROJECT_PATH")"
+OUTPUT="$PROJECT_PATH/CLAUDE.md"
+
+G='\033[0;32m' Y='\033[0;33m' M='\033[0;35m'
+BOLD='\033[1m' DIM='\033[2m' RST='\033[0m'
+
+echo -e "${M}${BOLD}Enigma Gen${RST} — generating CLAUDE.md for ${BOLD}$PROJECT_NAME${RST}"
+
+# Detect tech stack
+detect_stack() {
+  local stack=""
+  [ -f "$PROJECT_PATH/package.json" ] && stack="$stack node"
+  [ -f "$PROJECT_PATH/pnpm-lock.yaml" ] && stack="$stack pnpm"
+  [ -f "$PROJECT_PATH/go.mod" ] && stack="$stack go"
+  [ -f "$PROJECT_PATH/Cargo.toml" ] && stack="$stack rust"
+  [ -f "$PROJECT_PATH/pyproject.toml" ] && stack="$stack python-uv"
+  [ -f "$PROJECT_PATH/requirements.txt" ] && stack="$stack python"
+  [ -f "$PROJECT_PATH/Dockerfile" ] && stack="$stack docker"
+  [ -f "$PROJECT_PATH/docker-compose.yml" ] || [ -f "$PROJECT_PATH/docker-compose.yaml" ] && stack="$stack compose"
+  [ -f "$PROJECT_PATH/tsconfig.json" ] && stack="$stack typescript"
+  [ -f "$PROJECT_PATH/vite.config.ts" ] || [ -f "$PROJECT_PATH/vite.config.js" ] && stack="$stack vite"
+  [ -f "$PROJECT_PATH/tailwind.config.js" ] || [ -f "$PROJECT_PATH/tailwind.config.ts" ] && stack="$stack tailwind"
+  [ -d "$PROJECT_PATH/.git" ] && stack="$stack git"
+  echo "$stack" | xargs
+}
+
+# Detect test framework
+detect_tests() {
+  if [ -f "$PROJECT_PATH/vitest.config.ts" ] || grep -q "vitest" "$PROJECT_PATH/package.json" 2>/dev/null; then
+    echo "vitest"
+  elif grep -q "jest" "$PROJECT_PATH/package.json" 2>/dev/null; then
+    echo "jest"
+  elif [ -f "$PROJECT_PATH/go.mod" ]; then
+    echo "go test"
+  elif grep -q "pytest" "$PROJECT_PATH/pyproject.toml" 2>/dev/null; then
+    echo "pytest"
+  else
+    echo "unknown"
+  fi
+}
+
+# Get recent corrections from Sifr for this project
+get_corrections() {
+  if [ -f "$SIFR_DB" ]; then
+    sqlite3 "$SIFR_DB" "
+      SELECT substr(content, 1, 200)
+      FROM events
+      WHERE type = 'correction'
+        AND content LIKE '%$PROJECT_NAME%'
+      ORDER BY ts DESC
+      LIMIT 5
+    " 2>/dev/null || true
+  fi
+}
+
+STACK=$(detect_stack)
+TESTS=$(detect_tests)
+CORRECTIONS=$(get_corrections)
+
+echo -e "  ${G}●${RST} Stack: ${BOLD}$STACK${RST}"
+echo -e "  ${G}●${RST} Tests: ${BOLD}$TESTS${RST}"
+
+# Don't overwrite existing CLAUDE.md
+if [ -f "$OUTPUT" ]; then
+  echo -e "  ${Y}!${RST} CLAUDE.md already exists. Writing to CLAUDE.md.enigma instead."
+  OUTPUT="$PROJECT_PATH/CLAUDE.md.enigma"
+fi
+
+# Generate
+cat > "$OUTPUT" << MDEOF
+# $PROJECT_NAME
+
+## Tech Stack
+$(for s in $STACK; do echo "- $s"; done)
+
+## Commands
+$(if echo "$STACK" | grep -q "pnpm"; then
+  echo '- Install: `pnpm install`'
+  echo "- Test: \`pnpm test\`"
+  echo "- Dev: \`pnpm dev\`"
+elif echo "$STACK" | grep -q "go"; then
+  echo '- Test: `go test ./...`'
+  echo '- Build: `go build ./...`'
+elif echo "$STACK" | grep -q "python-uv"; then
+  echo '- Install: `uv sync`'
+  echo '- Test: `uv run pytest`'
+elif echo "$STACK" | grep -q "rust"; then
+  echo '- Test: `cargo test`'
+  echo '- Build: `cargo build`'
+fi)
+
+## Test Framework
+- $TESTS
+
+## Conventions
+- Conventional commits: \`<type>(<scope>): <description>\`
+- Atomic commits — one logical change per commit
+$(if echo "$STACK" | grep -q "pnpm"; then
+  echo '- Use `pnpm` not `npm`'
+fi)
+$(if echo "$STACK" | grep -q "python"; then
+  echo '- Use `uv` not `pip`'
+fi)
+
+## Attribution
+\`\`\`
+Co-Authored-By: Claude Opus 4.6
+Guided-By: SeMmy
+\`\`\`
+$(if [ -n "$CORRECTIONS" ]; then
+  echo ""
+  echo "## Known Gotchas (from Sifr)"
+  echo "$CORRECTIONS" | while read -r line; do
+    [ -n "$line" ] && echo "- $line"
+  done
+fi)
+MDEOF
+
+echo -e "  ${G}✓${RST} Written to ${DIM}$OUTPUT${RST}"
