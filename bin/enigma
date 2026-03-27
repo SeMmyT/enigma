@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+# ENIGMA — Memory + Orchestration + Evolution for Claude Code
+# The conductor. The Black Hole. The thing that pulls it all together.
+#
+# Usage: enigma <command> [args]
+# Commands:
+#   init          Initialize Enigma in current project or globally
+#   spawn         Spawn an agent (tmux + Claude Code)
+#   status        Show all agents and their state
+#   kill          Kill an agent
+#   nudge         Nudge a stuck agent
+#   memory        Search/list/add memories
+#   skills        List/install/remove skills
+#   cost          Token economics dashboard
+#   observatory   Launch the TUI dashboard (Phase 2)
+#   version       Print version
+
+set -euo pipefail
+
+VERSION="0.1.0"
+CODENAME="Crystal Maiden"
+ENIGMA_HOME="${ENIGMA_HOME:-$HOME/.enigma}"
+SIFR_DB="$HOME/.claude/sifr/sifr.db"
+SESSION="${ENIGMA_SESSION:-cc-orch}"
+CLAUDE_CMD="${ENIGMA_CLAUDE_CMD:-ccc}"
+SKILLS_DIR="$HOME/.claude/skills"
+STATE_DIR="$ENIGMA_HOME/state"
+COST_LOG="$ENIGMA_HOME/cost.jsonl"
+
+# Colours
+R='\033[0;31m'   G='\033[0;32m'   Y='\033[0;33m'
+B='\033[0;34m'   M='\033[0;35m'   C='\033[0;36m'
+W='\033[0;37m'   BOLD='\033[1m'   DIM='\033[2m'
+RST='\033[0m'
+
+_header() {
+  echo -e "${M}${BOLD}"
+  echo '  ███████╗███╗   ██╗██╗ ██████╗ ███╗   ███╗ █████╗'
+  echo '  ██╔════╝████╗  ██║██║██╔════╝ ████╗ ████║██╔══██╗'
+  echo '  █████╗  ██╔██╗ ██║██║██║  ███╗██╔████╔██║███████║'
+  echo '  ██╔══╝  ██║╚██╗██║██║██║   ██║██║╚██╔╝██║██╔══██║'
+  echo '  ███████╗██║ ╚████║██║╚██████╔╝██║ ╚═╝ ██║██║  ██║'
+  echo '  ╚══════╝╚═╝  ╚═══╝╚═╝ ╚═════╝ ╚═╝     ╚═╝╚═╝  ╚═╝'
+  echo -e "${RST}"
+  echo -e "  ${DIM}v${VERSION} — ${CODENAME}${RST}"
+  echo
+}
+
+# ─── INIT ───────────────────────────────────────────────
+cmd_init() {
+  local scope="${1:-global}"
+  _header
+  echo -e "${C}Initializing Enigma...${RST}"
+
+  # Create directories
+  mkdir -p "$ENIGMA_HOME"/{state,logs,cache}
+  mkdir -p "$STATE_DIR"
+
+  # Ensure tmux session exists
+  if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+    tmux new-session -d -s "$SESSION"
+    echo -e "  ${G}✓${RST} Created tmux session: ${BOLD}$SESSION${RST}"
+  else
+    echo -e "  ${G}✓${RST} tmux session exists: ${BOLD}$SESSION${RST}"
+  fi
+
+  # Check Sifr
+  if [ -f "$SIFR_DB" ]; then
+    local mem_count
+    mem_count=$(sqlite3 "$SIFR_DB" "SELECT COUNT(*) FROM events" 2>/dev/null || echo "?")
+    echo -e "  ${G}✓${RST} Sifr memory: ${BOLD}${mem_count}${RST} events"
+  else
+    echo -e "  ${Y}○${RST} Sifr not found (memory will use flat files)"
+  fi
+
+  # Count skills
+  local skill_count=0
+  if [ -d "$SKILLS_DIR" ]; then
+    skill_count=$(find "$SKILLS_DIR" -name "SKILL.md" -not -name "*.archived" 2>/dev/null | wc -l)
+  fi
+  echo -e "  ${G}✓${RST} Skills available: ${BOLD}${skill_count}${RST}"
+
+  # Check attention gates (koans)
+  local koan_count=0
+  if [ -d "$HOME/.claude/skills" ]; then
+    koan_count=$(find "$HOME/.claude/skills" -path "*/koan-*" -name "SKILL.md" 2>/dev/null | wc -l)
+  fi
+  echo -e "  ${G}✓${RST} Attention gates (koans): ${BOLD}${koan_count}${RST}"
+
+  # Write state
+  echo "{\"initialized\":\"$(date -Is)\",\"version\":\"$VERSION\"}" > "$ENIGMA_HOME/state/init.json"
+
+  echo
+  echo -e "${G}${BOLD}  Enigma ready.${RST}"
+  echo -e "  ${DIM}Run 'enigma status' to see your agents.${RST}"
+  echo -e "  ${DIM}Run 'enigma spawn <name> <path> [prompt]' to create one.${RST}"
+}
+
+# ─── SPAWN ──────────────────────────────────────────────
+cmd_spawn() {
+  local name="$1"
+  local path="${2:-.}"
+  shift 2 || true
+  local prompt="$*"
+
+  # Resolve path
+  path="$(cd "$path" 2>/dev/null && pwd || echo "$path")"
+
+  # Ensure session
+  if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+    tmux new-session -d -s "$SESSION"
+  fi
+
+  # Spawn
+  tmux new-window -t "$SESSION" -n "$name" -c "$path"
+  tmux send-keys -t "$SESSION:$name" "$CLAUDE_CMD" Enter
+  sleep 3
+  # Auto-accept workspace trust
+  tmux send-keys -t "$SESSION:$name" "1" Enter
+
+  if [ -n "$prompt" ]; then
+    sleep 3
+    tmux send-keys -t "$SESSION:$name" "$prompt" Enter
+  fi
+
+  # Log
+  local ts
+  ts="$(date -Is)"
+  echo "{\"event\":\"spawn\",\"agent\":\"$name\",\"path\":\"$path\",\"ts\":\"$ts\"}" >> "$STATE_DIR/events.jsonl"
+
+  echo -e "${G}✓${RST} Spawned ${BOLD}$name${RST} at ${DIM}$path${RST}"
+  [ -n "$prompt" ] && echo -e "  ${DIM}Prompt: ${prompt:0:80}...${RST}"
+}
+
+# ─── STATUS ─────────────────────────────────────────────
+cmd_status() {
+  if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+    echo -e "${Y}No tmux session '$SESSION'. Run 'enigma init' first.${RST}"
+    return 1
+  fi
+
+  echo -e "${M}${BOLD}ENIGMA Observatory${RST} ${DIM}(v${VERSION})${RST}"
+  echo
+
+  # List windows
+  local windows
+  windows=$(tmux list-windows -t "$SESSION" -F '#{window_index}|#{window_name}|#{pane_current_command}|#{window_activity}' 2>/dev/null)
+
+  if [ -z "$windows" ]; then
+    echo -e "  ${DIM}No agents running.${RST}"
+    return
+  fi
+
+  printf "  ${BOLD}%-4s %-16s %-12s %-20s${RST}\n" "#" "Agent" "Process" "Last Activity"
+  printf "  ${DIM}%-4s %-16s %-12s %-20s${RST}\n" "───" "────────────────" "────────────" "────────────────────"
+
+  while IFS='|' read -r idx wname cmd activity; do
+    # Calculate idle time
+    local now idle_s idle_str colour
+    now=$(date +%s)
+    idle_s=$((now - activity))
+
+    if [ "$idle_s" -lt 60 ]; then
+      idle_str="${idle_s}s ago"
+      colour="$G"
+    elif [ "$idle_s" -lt 300 ]; then
+      idle_str="$((idle_s / 60))m ago"
+      colour="$Y"
+    elif [ "$idle_s" -lt 1800 ]; then
+      idle_str="$((idle_s / 60))m ago"
+      colour="$Y"
+    else
+      idle_str="$((idle_s / 60))m ago"
+      colour="$R"
+    fi
+
+    # Detect stuck (>30min)
+    local stuck=""
+    if [ "$idle_s" -gt 1800 ]; then
+      stuck=" ${R}[STUCK]${RST}"
+    fi
+
+    printf "  %-4s ${colour}%-16s${RST} %-12s %-20s%s\n" "$idx" "$wname" "$cmd" "$idle_str" "$stuck"
+  done <<< "$windows"
+
+  echo
+  # Memory summary
+  if [ -f "$SIFR_DB" ]; then
+    local sessions memories
+    sessions=$(sqlite3 "$SIFR_DB" "SELECT COUNT(DISTINCT session_id) FROM events" 2>/dev/null || echo "?")
+    memories=$(sqlite3 "$SIFR_DB" "SELECT COUNT(*) FROM events" 2>/dev/null || echo "?")
+    echo -e "  ${DIM}Memory: ${sessions} sessions, ${memories} events${RST}"
+  fi
+
+  # Skill count
+  if [ -d "$SKILLS_DIR" ]; then
+    local sc
+    sc=$(find "$SKILLS_DIR" -name "SKILL.md" -not -name "*.archived" 2>/dev/null | wc -l)
+    echo -e "  ${DIM}Skills: ${sc} loaded${RST}"
+  fi
+}
+
+# ─── KILL ───────────────────────────────────────────────
+cmd_kill() {
+  local target="$1"
+
+  if tmux select-window -t "$SESSION:$target" 2>/dev/null; then
+    tmux send-keys -t "$SESSION:$target" C-c
+    sleep 1
+    tmux send-keys -t "$SESSION:$target" "/exit" Enter 2>/dev/null || true
+    sleep 1
+    tmux kill-window -t "$SESSION:$target" 2>/dev/null || true
+    echo -e "${R}✗${RST} Killed ${BOLD}$target${RST}"
+
+    echo "{\"event\":\"kill\",\"agent\":\"$target\",\"ts\":\"$(date -Is)\"}" >> "$STATE_DIR/events.jsonl"
+  else
+    echo -e "${R}Agent '$target' not found.${RST}"
+    return 1
+  fi
+}
+
+# ─── NUDGE ──────────────────────────────────────────────
+cmd_nudge() {
+  local target="$1"
+  local msg="${2:-stop thinking, write what you have}"
+
+  if tmux select-window -t "$SESSION:$target" 2>/dev/null; then
+    tmux send-keys -t "$SESSION:$target" "$msg" Enter
+    echo -e "${Y}→${RST} Nudged ${BOLD}$target${RST}: ${DIM}$msg${RST}"
+  else
+    echo -e "${R}Agent '$target' not found.${RST}"
+    return 1
+  fi
+}
+
+# ─── MEMORY ─────────────────────────────────────────────
+cmd_memory() {
+  local subcmd="${1:-list}"
+  shift || true
+
+  case "$subcmd" in
+    search|s)
+      local query="$*"
+      if [ -f "$SIFR_DB" ]; then
+        echo -e "${C}Searching Sifr for: ${BOLD}$query${RST}"
+        sqlite3 "$SIFR_DB" "SELECT datetime(ts,'localtime'), type, substr(content,1,120) FROM events WHERE content MATCH '$query' ORDER BY ts DESC LIMIT 20" 2>/dev/null || \
+        sqlite3 "$SIFR_DB" "SELECT datetime(ts,'localtime'), type, substr(content,1,120) FROM events WHERE content LIKE '%$query%' ORDER BY ts DESC LIMIT 20" 2>/dev/null
+      else
+        echo -e "${Y}Sifr not available. Searching memory files...${RST}"
+        grep -ril "$query" "$HOME/.claude/projects/"/*/memory/*.md 2>/dev/null | head -10
+      fi
+      ;;
+    list|l)
+      echo -e "${C}Memory files:${RST}"
+      find "$HOME/.claude/projects" -name "MEMORY.md" 2>/dev/null | while read -r f; do
+        local project
+        project=$(echo "$f" | sed 's|.*projects/||;s|/memory.*||')
+        local count
+        count=$(grep -c "^- \|^## " "$f" 2>/dev/null || echo 0)
+        echo -e "  ${G}●${RST} ${BOLD}$project${RST} — $count entries"
+      done
+      ;;
+    *)
+      echo "Usage: enigma memory [search|list] [query]"
+      ;;
+  esac
+}
+
+# ─── SKILLS ─────────────────────────────────────────────
+cmd_skills() {
+  local subcmd="${1:-list}"
+  shift || true
+
+  case "$subcmd" in
+    list|l)
+      echo -e "${M}${BOLD}Installed Skills${RST}"
+      echo
+      if [ -d "$SKILLS_DIR" ]; then
+        while IFS= read -r f; do
+          local sname sdesc
+          sname=$(basename "$(dirname "$f")")
+          sdesc=$(head -5 "$f" | grep -i "^#" | head -1 | sed 's/^#* *//' || true)
+          [ -z "$sdesc" ] && sdesc="$sname"
+          echo -e "  ${G}●${RST} ${BOLD}$sname${RST} — ${DIM}$sdesc${RST}"
+        done < <(find "$SKILLS_DIR" -name "SKILL.md" -not -name "*.archived" 2>/dev/null | sort)
+      fi
+      ;;
+    info|i)
+      local name="$1"
+      if [ -f "$SKILLS_DIR/$name/SKILL.md" ]; then
+        head -30 "$SKILLS_DIR/$name/SKILL.md"
+      else
+        echo -e "${R}Skill '$name' not found.${RST}"
+      fi
+      ;;
+    *)
+      echo "Usage: enigma skills [list|info <name>]"
+      ;;
+  esac
+}
+
+# ─── VERSION ────────────────────────────────────────────
+cmd_version() {
+  _header
+}
+
+# ─── HELP ───────────────────────────────────────────────
+cmd_help() {
+  _header
+  echo "  Commands:"
+  echo -e "    ${BOLD}init${RST}                   Initialize Enigma"
+  echo -e "    ${BOLD}spawn${RST} <name> <path>     Spawn an agent"
+  echo -e "    ${BOLD}status${RST}                  Show all agents"
+  echo -e "    ${BOLD}kill${RST} <name>             Kill an agent"
+  echo -e "    ${BOLD}nudge${RST} <name> [msg]      Nudge a stuck agent"
+  echo -e "    ${BOLD}memory${RST} [search|list]    Memory operations"
+  echo -e "    ${BOLD}skills${RST} [list|info]      Skill management"
+  echo -e "    ${BOLD}version${RST}                 Print version"
+  echo
+  echo -e "  ${DIM}Phase: Crystal Maiden (Foundation)${RST}"
+  echo -e "  ${DIM}Next:  Clockwerk (Observatory TUI)${RST}"
+}
+
+# ─── MAIN ───────────────────────────────────────────────
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  init)     cmd_init "$@" ;;
+  spawn|s)  cmd_spawn "$@" ;;
+  status|st) cmd_status "$@" ;;
+  kill|k)   cmd_kill "$@" ;;
+  nudge|n)  cmd_nudge "$@" ;;
+  memory|m) cmd_memory "$@" ;;
+  skills|sk) cmd_skills "$@" ;;
+  version|v) cmd_version ;;
+  help|h|-h|--help) cmd_help ;;
+  *)
+    echo -e "${R}Unknown command: $cmd${RST}"
+    cmd_help
+    exit 1
+    ;;
+esac
