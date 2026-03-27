@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# enigma-cost — Token economics tracker
+# Reads Claude Code session logs and estimates costs
+#
+# Usage: enigma cost [today|week|month|session <id>]
+
+set -euo pipefail
+
+G='\033[0;32m' Y='\033[0;33m' M='\033[0;35m' R='\033[0;31m'
+BOLD='\033[1m' DIM='\033[2m' RST='\033[0m'
+
+# Claude pricing (per 1M tokens, March 2026)
+OPUS_INPUT=15.00
+OPUS_OUTPUT=75.00
+SONNET_INPUT=3.00
+SONNET_OUTPUT=15.00
+HAIKU_INPUT=0.25
+HAIKU_OUTPUT=1.25
+
+SESSIONS_DIR="$HOME/.claude/projects"
+
+# Find all session JSONL files
+find_sessions() {
+  local period="${1:-today}"
+  local find_args=""
+
+  case "$period" in
+    today)    find_args="-mtime 0" ;;
+    week)     find_args="-mtime -7" ;;
+    month)    find_args="-mtime -30" ;;
+    all)      find_args="" ;;
+    *)        find_args="-mtime 0" ;;
+  esac
+
+  find "$SESSIONS_DIR" -name "*.jsonl" $find_args 2>/dev/null
+}
+
+# Extract token counts from a JSONL session file
+count_tokens() {
+  local file="$1"
+  # Look for usage fields in assistant messages
+  grep -o '"input_tokens":[0-9]*' "$file" 2>/dev/null | grep -o '[0-9]*' | paste -sd+ | bc 2>/dev/null || echo 0
+}
+
+count_output_tokens() {
+  local file="$1"
+  grep -o '"output_tokens":[0-9]*' "$file" 2>/dev/null | grep -o '[0-9]*' | paste -sd+ | bc 2>/dev/null || echo 0
+}
+
+count_cache_read() {
+  local file="$1"
+  grep -o '"cache_read_input_tokens":[0-9]*' "$file" 2>/dev/null | grep -o '[0-9]*' | paste -sd+ | bc 2>/dev/null || echo 0
+}
+
+# Main
+subcmd="${1:-today}"
+shift || true
+
+echo -e "${M}${BOLD}ENIGMA Cost Tracker${RST}"
+echo
+
+case "$subcmd" in
+  today|week|month|all)
+    total_input=0
+    total_output=0
+    total_cache=0
+    file_count=0
+
+    while IFS= read -r f; do
+      [ -z "$f" ] && continue
+      file_count=$((file_count + 1))
+      inp=$(count_tokens "$f")
+      out=$(count_output_tokens "$f")
+      cache=$(count_cache_read "$f")
+      total_input=$((total_input + inp))
+      total_output=$((total_output + out))
+      total_cache=$((total_cache + cache))
+    done < <(find_sessions "$subcmd")
+
+    # Calculate costs (assume Opus for now)
+    input_cost=$(echo "scale=4; $total_input * $OPUS_INPUT / 1000000" | bc 2>/dev/null || echo "0")
+    output_cost=$(echo "scale=4; $total_output * $OPUS_OUTPUT / 1000000" | bc 2>/dev/null || echo "0")
+    cache_savings=$(echo "scale=4; $total_cache * $OPUS_INPUT * 0.9 / 1000000" | bc 2>/dev/null || echo "0")
+    total_cost=$(echo "scale=2; $input_cost + $output_cost" | bc 2>/dev/null || echo "0")
+
+    echo -e "  Period: ${BOLD}$subcmd${RST} ($file_count sessions)"
+    echo
+    echo -e "  ${BOLD}Tokens${RST}"
+    echo -e "    Input:  ${G}$(printf "%'d" $total_input)${RST}"
+    echo -e "    Output: ${Y}$(printf "%'d" $total_output)${RST}"
+    echo -e "    Cache:  ${DIM}$(printf "%'d" $total_cache) (90% discount)${RST}"
+    echo
+    echo -e "  ${BOLD}Cost (Opus rates)${RST}"
+    echo -e "    Input:   \$${input_cost}"
+    echo -e "    Output:  \$${output_cost}"
+    echo -e "    ${G}Cache savings: ~\$${cache_savings}${RST}"
+    echo -e "    ─────────────────"
+    echo -e "    ${BOLD}Total:   \$${total_cost}${RST}"
+
+    # Budget bar (assume $10/day)
+    if command -v bc &>/dev/null; then
+      pct=$(echo "scale=0; $total_cost * 100 / 10" | bc 2>/dev/null || echo "0")
+      bar=""
+      filled=$((pct / 5))
+      [ "$filled" -gt 20 ] && filled=20
+      for ((i=0; i<filled; i++)); do bar+="█"; done
+      for ((i=filled; i<20; i++)); do bar+="░"; done
+
+      bar_color="$G"
+      [ "$pct" -gt 50 ] && bar_color="$Y"
+      [ "$pct" -gt 80 ] && bar_color="$R"
+
+      echo
+      echo -e "  ${bar_color}${bar}${RST} ${pct}% of \$10/day budget"
+    fi
+    ;;
+
+  *)
+    echo "Usage: enigma cost [today|week|month|all]"
+    ;;
+esac

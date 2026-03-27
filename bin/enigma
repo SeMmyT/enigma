@@ -286,15 +286,50 @@ cmd_skills() {
       fi
       ;;
     info|i)
-      local name="$1"
-      if [ -f "$SKILLS_DIR/$name/SKILL.md" ]; then
-        head -30 "$SKILLS_DIR/$name/SKILL.md"
+      local sn="$1"
+      if [ -f "$SKILLS_DIR/$sn/SKILL.md" ]; then
+        head -30 "$SKILLS_DIR/$sn/SKILL.md"
       else
-        echo -e "${R}Skill '$name' not found.${RST}"
+        echo -e "${R}Skill '$sn' not found.${RST}"
       fi
       ;;
+    install)
+      local sn="$1"
+      local src="$2"
+      if [ -z "$sn" ] || [ -z "$src" ]; then
+        echo "Usage: enigma skills install <name> <git-url-or-path>"
+        return 1
+      fi
+      if [ -d "$SKILLS_DIR/$sn" ]; then
+        echo -e "${Y}Skill '$sn' already exists. Use 'enigma skills remove $sn' first.${RST}"
+        return 1
+      fi
+      if [ -d "$src" ]; then
+        cp -r "$src" "$SKILLS_DIR/$sn"
+      else
+        git clone "$src" "$SKILLS_DIR/$sn" 2>/dev/null || {
+          echo -e "${R}Failed to clone $src${RST}"
+          return 1
+        }
+      fi
+      echo -e "${G}✓${RST} Installed skill ${BOLD}$sn${RST}"
+      ;;
+    remove|rm)
+      local sn="$1"
+      if [ -z "$sn" ]; then
+        echo "Usage: enigma skills remove <name>"
+        return 1
+      fi
+      if [ ! -d "$SKILLS_DIR/$sn" ]; then
+        echo -e "${R}Skill '$sn' not found.${RST}"
+        return 1
+      fi
+      mkdir -p "$SKILLS_DIR/.archive/removed"
+      mv "$SKILLS_DIR/$sn" "$SKILLS_DIR/.archive/removed/$sn.$(date +%s)"
+      echo -e "${Y}○${RST} Removed skill ${BOLD}$sn${RST} (archived)"
+      ;;
     *)
-      echo "Usage: enigma skills [list|info <name>]"
+      echo "Usage: enigma skills [list|info|install|remove] [args]"
       ;;
   esac
 }
@@ -337,6 +372,7 @@ case "$cmd" in
   skills|sk) cmd_skills "$@" ;;
   gen|g)    bash "$(dirname "$(readlink -f "$0")")/enigma-gen" "$@" ;;
   obs|observatory) exec "$(dirname "$(readlink -f "$0")")/enigma-observatory" "$@" ;;
+  cost|c)   bash "$(dirname "$(readlink -f "$0")")/enigma-cost" "$@" ;;
   version|v) cmd_version ;;
   help|h|-h|--help) cmd_help ;;
   *)
