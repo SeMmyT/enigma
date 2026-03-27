@@ -316,6 +316,7 @@ cmd_help() {
   echo -e "    ${BOLD}memory${RST} [search|list]    Memory operations"
   echo -e "    ${BOLD}skills${RST} [list|info]      Skill management"
   echo -e "    ${BOLD}gen${RST} [path]               Generate CLAUDE.md from memory"
+    echo -e "    ${BOLD}obs${RST}                    Observatory TUI (live dashboard)"
   echo -e "    ${BOLD}version${RST}                 Print version"
   echo
   echo -e "  ${DIM}Phase: Crystal Maiden (Foundation)${RST}"
@@ -335,6 +336,7 @@ case "$cmd" in
   memory|m) cmd_memory "$@" ;;
   skills|sk) cmd_skills "$@" ;;
   gen|g)    bash "$(dirname "$(readlink -f "$0")")/enigma-gen" "$@" ;;
+  obs|observatory) exec "$(dirname "$(readlink -f "$0")")/enigma-observatory" "$@" ;;
   version|v) cmd_version ;;
   help|h|-h|--help) cmd_help ;;
   *)
