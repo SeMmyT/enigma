@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# enigma-publish — Package a skill for the registry
+# Usage: enigma publish <skill-name>
+# Validates, generates metadata, outputs registry entry
+
+set -euo pipefail
+
+G='\033[0;32m' R='\033[0;31m' Y='\033[0;33m' M='\033[0;35m'
+BOLD='\033[1m' DIM='\033[2m' RST='\033[0m'
+
+SKILLS_DIR="$HOME/.claude/skills"
+name="${1:-}"
+
+if [ -z "$name" ]; then
+  echo "Usage: enigma publish <skill-name>"
+  exit 1
+fi
+
+skill_dir="$SKILLS_DIR/$name"
+skill_md="$skill_dir/SKILL.md"
+
+if [ ! -f "$skill_md" ]; then
+  echo -e "${R}Skill '$name' not found at $skill_dir${RST}"
+  exit 1
+fi
+
+echo -e "${M}${BOLD}Enigma Publish${RST} — packaging ${BOLD}$name${RST}"
+echo
+
+# Validate
+errors=0
+
+# Must have SKILL.md
+echo -e "  ${G}✓${RST} SKILL.md exists"
+
+# Check for secrets
+if grep -rq "API_KEY\|SECRET\|PASSWORD\|TOKEN" "$skill_dir" --include="*.md" --include="*.sh" --include="*.py" --include="*.js" 2>/dev/null; then
+  echo -e "  ${R}✗${RST} Possible secrets detected — review before publishing"
+  errors=$((errors + 1))
+else
+  echo -e "  ${G}✓${RST} No secrets detected"
+fi
+
+# Check file count
+file_count=$(find "$skill_dir" -type f | wc -l)
+echo -e "  ${G}●${RST} Files: $file_count"
+
+# Check size
+dir_size=$(du -sh "$skill_dir" 2>/dev/null | cut -f1)
+echo -e "  ${G}●${RST} Size: $dir_size"
+
+# Extract description from SKILL.md
+description=$(head -20 "$skill_md" | grep -v "^#" | grep -v "^$" | head -1 | sed 's/^> *//' || echo "$name")
+
+echo
+echo -e "  ${BOLD}Registry entry:${RST}"
+echo
+
+# Generate registry entry
+cat << JSONEOF
+    {
+      "name": "$name",
+      "author": "$(git config user.name 2>/dev/null || echo 'unknown')",
+      "description": "$description",
+      "repo": "https://github.com/YOUR-ORG/enigma-skills",
+      "path": "$name",
+      "version": "1.0.0",
+      "tags": [],
+      "installs": 0
+    }
+JSONEOF
+
+echo
+if [ "$errors" -gt 0 ]; then
+  echo -e "  ${R}$errors issue(s) found. Fix before publishing.${RST}"
+else
+  echo -e "  ${G}Ready to publish.${RST} Add the entry above to registry.json."
+fi

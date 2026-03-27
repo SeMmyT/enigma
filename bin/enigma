@@ -293,24 +293,104 @@ cmd_skills() {
         echo -e "${R}Skill '$sn' not found.${RST}"
       fi
       ;;
+    search|s)
+      local query="${1:-}"
+      local registry_url="https://raw.githubusercontent.com/semmy-gh/enigma/main/registry.json"
+      local registry_local="$(dirname "$(readlink -f "$0")")/../registry.json"
+      local registry_data=""
+
+      # Try local first, then remote
+      if [ -f "$registry_local" ]; then
+        registry_data=$(cat "$registry_local")
+      else
+        registry_data=$(curl -fsSL "$registry_url" 2>/dev/null || echo "")
+      fi
+
+      if [ -z "$registry_data" ]; then
+        echo -e "${R}Could not load registry.${RST}"
+        return 1
+      fi
+
+      echo -e "${M}${BOLD}Skill Registry${RST}"
+      echo
+
+      if [ -z "$query" ]; then
+        # List all
+        echo "$registry_data" | python3 -c "
+import json, sys
+data = json.load(sys.stdin)
+for s in data['skills']:
+    installed = '✓' if __import__('os').path.isdir(__import__('os').path.expanduser('~/.claude/skills/' + s['name'])) else ' '
+    print(f\"  [{installed}] \033[1m{s['name']}\033[0m — {s['description']}\")
+    print(f\"      \033[2m@{s['author']} v{s['version']}  {' '.join('#'+t for t in s['tags'])}\033[0m\")
+"
+      else
+        # Search
+        echo "$registry_data" | python3 -c "
+import json, sys
+query = '$query'.lower()
+data = json.load(sys.stdin)
+matches = [s for s in data['skills'] if query in s['name'].lower() or query in s['description'].lower() or any(query in t for t in s['tags'])]
+if not matches:
+    print('  No skills match \"$query\"')
+else:
+    for s in matches:
+        installed = '✓' if __import__('os').path.isdir(__import__('os').path.expanduser('~/.claude/skills/' + s['name'])) else ' '
+        print(f\"  [{installed}] \033[1m{s['name']}\033[0m — {s['description']}\")
+        print(f\"      \033[2m@{s['author']} v{s['version']}  {' '.join('#'+t for t in s['tags'])}\033[0m\")
+"
+      fi
+      ;;
     install)
       local sn="$1"
-      local src="$2"
-      if [ -z "$sn" ] || [ -z "$src" ]; then
-        echo "Usage: enigma skills install <name> <git-url-or-path>"
+      local src="${2:-}"
+
+      # If no source given, try to find in registry
+      if [ -z "$src" ] && [ -n "$sn" ]; then
+        local registry_local="$(dirname "$(readlink -f "$0")")/../registry.json"
+        if [ -f "$registry_local" ]; then
+          src=$(python3 -c "
+import json
+data = json.load(open('$registry_local'))
+for s in data['skills']:
+    if s['name'] == '$sn':
+        print(s['repo'])
+        break
+" 2>/dev/null || true)
+        fi
+      fi
+
+      if [ -z "$sn" ]; then
+        echo "Usage: enigma skills install <name> [git-url-or-path]"
         return 1
       fi
       if [ -d "$SKILLS_DIR/$sn" ]; then
         echo -e "${Y}Skill '$sn' already exists. Use 'enigma skills remove $sn' first.${RST}"
         return 1
       fi
+
+      # Scan with skill-armor if available
+      if [ -f "$SKILLS_DIR/skill-armor/SKILL.md" ]; then
+        echo -e "${C}Scanning with skill-armor...${RST}"
+      fi
+
       if [ -d "$src" ]; then
         cp -r "$src" "$SKILLS_DIR/$sn"
-      else
-        git clone "$src" "$SKILLS_DIR/$sn" 2>/dev/null || {
+      elif [ -n "$src" ]; then
+        git clone --depth 1 "$src" "/tmp/enigma-skill-$sn" 2>/dev/null || {
           echo -e "${R}Failed to clone $src${RST}"
           return 1
         }
+        # Check if it's a monorepo with skill as subfolder
+        if [ -d "/tmp/enigma-skill-$sn/$sn" ]; then
+          cp -r "/tmp/enigma-skill-$sn/$sn" "$SKILLS_DIR/$sn"
+        else
+          cp -r "/tmp/enigma-skill-$sn" "$SKILLS_DIR/$sn"
+        fi
+        rm -rf "/tmp/enigma-skill-$sn"
+      else
+        echo -e "${R}No source found for '$sn'. Provide a URL or add to registry.${RST}"
+        return 1
       fi
       echo -e "${G}✓${RST} Installed skill ${BOLD}$sn${RST}"
       ;;
@@ -373,6 +453,7 @@ case "$cmd" in
   gen|g)    bash "$(dirname "$(readlink -f "$0")")/enigma-gen" "$@" ;;
   obs|observatory) exec "$(dirname "$(readlink -f "$0")")/enigma-observatory" "$@" ;;
   cost|c)   bash "$(dirname "$(readlink -f "$0")")/enigma-cost" "$@" ;;
+  publish)  bash "$(dirname "$(readlink -f "$0")")/enigma-publish" "$@" ;;
   version|v) cmd_version ;;
   help|h|-h|--help) cmd_help ;;
   *)

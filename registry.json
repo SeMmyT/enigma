@@ -1,0 +1,126 @@
+{
+  "version": "1.0.0",
+  "updated": "2026-03-27",
+  "skills": [
+    {
+      "name": "rozvidka",
+      "author": "semmy",
+      "description": "Parallel multi-probe research protocol. 3-8 orthogonal scouts.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "rozvidka",
+      "version": "1.0.0",
+      "tags": ["research", "parallel", "scouts"],
+      "installs": 0
+    },
+    {
+      "name": "dream-coil",
+      "author": "semmy",
+      "description": "Tech-scout a product domain, dream the ideal version, output roadmap.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "dream-coil",
+      "version": "1.0.0",
+      "tags": ["product", "competitive", "vision"],
+      "installs": 0
+    },
+    {
+      "name": "systematic-debugging",
+      "author": "semmy",
+      "description": "Scientific method for bugs. Hypothesis, test, narrow, fix.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "systematic-debugging",
+      "version": "1.0.0",
+      "tags": ["debugging", "bugs", "scientific"],
+      "installs": 0
+    },
+    {
+      "name": "test-driven-development",
+      "author": "semmy",
+      "description": "Red-green-refactor loop. Write tests first, then implementation.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "test-driven-development",
+      "version": "1.0.0",
+      "tags": ["testing", "tdd", "quality"],
+      "installs": 0
+    },
+    {
+      "name": "writing-plans",
+      "author": "semmy",
+      "description": "Architect implementation plans before touching code.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "writing-plans",
+      "version": "1.0.0",
+      "tags": ["planning", "architecture", "spec"],
+      "installs": 0
+    },
+    {
+      "name": "verification-before-completion",
+      "author": "semmy",
+      "description": "Run verification commands before claiming work is done.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "verification-before-completion",
+      "version": "1.0.0",
+      "tags": ["verification", "quality", "completion"],
+      "installs": 0
+    },
+    {
+      "name": "dither-protocol",
+      "author": "semmy",
+      "description": "Universal 1-bit dithering for print, screen, shaders.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "dither-protocol",
+      "version": "1.0.0",
+      "tags": ["visual", "print", "dither", "design"],
+      "installs": 0
+    },
+    {
+      "name": "sandwich-protocol",
+      "author": "semmy",
+      "description": "REPEAT/REFLECT self-training mirror. Generates DPO pairs.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "sandwich-protocol",
+      "version": "1.0.0",
+      "tags": ["training", "dpo", "self-improvement"],
+      "installs": 0
+    },
+    {
+      "name": "koan",
+      "author": "semmy",
+      "description": "Capture session insights as koans. One contradiction, one question.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "koan",
+      "version": "1.0.0",
+      "tags": ["insight", "reflection", "writing"],
+      "installs": 0
+    },
+    {
+      "name": "skill-armor",
+      "author": "semmy",
+      "description": "Security scanner for external AI agent skills. Detects injection.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "skill-armor",
+      "version": "1.0.0",
+      "tags": ["security", "scanning", "trust"],
+      "installs": 0
+    },
+    {
+      "name": "humanizer",
+      "author": "semmy",
+      "description": "Remove signs of AI-generated writing. Natural tone.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "humanizer",
+      "version": "1.0.0",
+      "tags": ["writing", "editing", "tone"],
+      "installs": 0
+    },
+    {
+      "name": "ndp",
+      "author": "semmy",
+      "description": "NanoBanana Dither Print — Gemini art + dither + PDF pipeline.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "ndp",
+      "version": "1.0.0",
+      "tags": ["pdf", "print", "dither", "gemini"],
+      "installs": 0
+    }
+  ]
+}
