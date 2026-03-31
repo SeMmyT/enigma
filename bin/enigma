@@ -454,6 +454,7 @@ case "$cmd" in
   obs|observatory) exec "$(dirname "$(readlink -f "$0")")/enigma-observatory" "$@" ;;
   cost|c)   bash "$(dirname "$(readlink -f "$0")")/enigma-cost" "$@" ;;
   publish)  bash "$(dirname "$(readlink -f "$0")")/enigma-publish" "$@" ;;
+  nightshift|ns|night) bash "$(dirname "$(readlink -f "$0")")/enigma-nightshift" "$@" ;;
   version|v) cmd_version ;;
   help|h|-h|--help) cmd_help ;;
   *)
