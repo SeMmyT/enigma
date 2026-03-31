@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# enigma-nightshift — Background agent daemon
+# Runs goals while you sleep. Summarizes on wake.
+#
+# Usage:
+#   enigma nightshift start          Start the nightshift daemon
+#   enigma nightshift stop           Stop the daemon
+#   enigma nightshift status         Check daemon status
+#   enigma nightshift goals          List configured goals
+#   enigma nightshift add <goal>     Add a goal
+#   enigma nightshift remove <id>    Remove a goal
+#   enigma nightshift briefing       Show latest morning briefing
+#   enigma nightshift run            Run one cycle manually
+
+set -euo pipefail
+
+G='\033[0;32m' R='\033[0;31m' Y='\033[0;33m' M='\033[0;35m' C='\033[0;36m'
+BOLD='\033[1m' DIM='\033[2m' RST='\033[0m'
+
+ENIGMA_HOME="${ENIGMA_HOME:-$HOME/.enigma}"
+NIGHTSHIFT_DIR="$ENIGMA_HOME/nightshift"
+GOALS_FILE="$NIGHTSHIFT_DIR/goals.json"
+BRIEFING_DIR="$NIGHTSHIFT_DIR/briefings"
+PID_FILE="$NIGHTSHIFT_DIR/daemon.pid"
+LOG_FILE="$NIGHTSHIFT_DIR/daemon.log"
+SESSION="cc-orch"
+CLAUDE_CMD="${ENIGMA_CLAUDE_CMD:-ccc}"
+
+mkdir -p "$NIGHTSHIFT_DIR" "$BRIEFING_DIR"
+
+# Initialize goals file if missing
+[ -f "$GOALS_FILE" ] || echo '[]' > "$GOALS_FILE"
+
+subcmd="${1:-status}"
+shift || true
+
+case "$subcmd" in
+
+  # ─── ADD GOAL ─────────────────────────────────────
+  add)
+    goal="$*"
+    if [ -z "$goal" ]; then
+      echo "Usage: enigma nightshift add <goal description>"
+      exit 1
+    fi
+
+    python3 -c "
+import json, time
+goals = json.load(open('$GOALS_FILE'))
+goals.append({
+    'id': len(goals) + 1,
+    'goal': '''$goal''',
+    'added': time.strftime('%Y-%m-%dT%H:%M:%S'),
+    'enabled': True,
+    'last_run': None,
+    'runs': 0,
+    'last_result': None
+})
+json.dump(goals, open('$GOALS_FILE', 'w'), indent=2)
+print(f'Added goal #{len(goals)}: $goal')
+"
+    echo -e "${G}✓${RST} Goal added"
+    ;;
+
+  # ─── REMOVE GOAL ──────────────────────────────────
+  remove|rm)
+    goal_id="${1:-}"
+    if [ -z "$goal_id" ]; then
+      echo "Usage: enigma nightshift remove <id>"
+      exit 1
+    fi
+    python3 -c "
+import json
+goals = json.load(open('$GOALS_FILE'))
+goals = [g for g in goals if g['id'] != $goal_id]
+# Re-number
+for i, g in enumerate(goals): g['id'] = i + 1
+json.dump(goals, open('$GOALS_FILE', 'w'), indent=2)
+print('Removed goal #$goal_id')
+"
+    echo -e "${Y}○${RST} Goal removed"
+    ;;
+
+  # ─── LIST GOALS ───────────────────────────────────
+  goals)
+    echo -e "${M}${BOLD}Nightshift Goals${RST}"
+    echo
+    python3 -c "
+import json
+goals = json.load(open('$GOALS_FILE'))
+if not goals:
+    print('  No goals configured. Use: enigma nightshift add <goal>')
+for g in goals:
+    status = '\033[0;32m●\033[0m' if g['enabled'] else '\033[0;31m○\033[0m'
+    runs = f\"runs: {g['runs']}\" if g['runs'] else 'never run'
+    last = f\"last: {g['last_run'][:16]}\" if g.get('last_run') else ''
+    print(f\"  {status} #{g['id']} {g['goal']}\")
+    print(f\"      \033[2m{runs}  {last}\033[0m\")
+"
+    ;;
+
+  # ─── RUN ONE CYCLE ────────────────────────────────
+  run)
+    echo -e "${M}${BOLD}Nightshift — Running cycle${RST}"
+    echo
+
+    goals=$(python3 -c "
+import json
+goals = json.load(open('$GOALS_FILE'))
+for g in goals:
+    if g['enabled']:
+        print(g['goal'])
+" 2>/dev/null)
+
+    if [ -z "$goals" ]; then
+      echo -e "${Y}No enabled goals.${RST}"
+      exit 0
+    fi
+
+    briefing_file="$BRIEFING_DIR/$(date +%Y-%m-%d_%H%M).md"
+    echo "# Nightshift Briefing — $(date '+%Y-%m-%d %H:%M')" > "$briefing_file"
+    echo "" >> "$briefing_file"
+
+    goal_num=0
+    while IFS= read -r goal; do
+      [ -z "$goal" ] && continue
+      goal_num=$((goal_num + 1))
+
+      echo -e "  ${C}[$goal_num]${RST} $goal"
+
+      # Spawn agent for this goal
+      agent_name="night-$goal_num"
+
+      if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+        tmux new-session -d -s "$SESSION"
+      fi
+
+      tmux new-window -t "$SESSION" -n "$agent_name"
+      tmux send-keys -t "$SESSION:$agent_name" "$CLAUDE_CMD" Enter
+      sleep 3
+      tmux send-keys -t "$SESSION:$agent_name" "1" Enter
+      sleep 3
+
+      # Send the goal as a prompt with nightshift context
+      prompt="NIGHTSHIFT MODE: You are a background agent. Work silently, commit results, do NOT ask questions. Goal: $goal. When done, create a file at $NIGHTSHIFT_DIR/results/$agent_name-\$(date +%s).md with what you did."
+      tmux send-keys -t "$SESSION:$agent_name" "$prompt" Enter
+
+      echo "## Goal $goal_num: $goal" >> "$briefing_file"
+      echo "- Agent: $agent_name" >> "$briefing_file"
+      echo "- Status: dispatched at $(date '+%H:%M')" >> "$briefing_file"
+      echo "" >> "$briefing_file"
+
+      # Update goal stats
+      python3 -c "
+import json, time
+goals = json.load(open('$GOALS_FILE'))
+for g in goals:
+    if g['goal'] == '''$goal''':
+        g['runs'] = g.get('runs', 0) + 1
+        g['last_run'] = time.strftime('%Y-%m-%dT%H:%M:%S')
+json.dump(goals, open('$GOALS_FILE', 'w'), indent=2)
+"
+    done <<< "$goals"
+
+    echo
+    echo -e "${G}✓${RST} Dispatched $goal_num agents. Briefing at: ${DIM}$briefing_file${RST}"
+    ;;
+
+  # ─── BRIEFING ─────────────────────────────────────
+  briefing)
+    latest=$(ls -t "$BRIEFING_DIR"/*.md 2>/dev/null | head -1)
+    if [ -z "$latest" ]; then
+      echo -e "${Y}No briefings yet. Run 'enigma nightshift run' first.${RST}"
+      exit 0
+    fi
+
+    echo -e "${M}${BOLD}Latest Nightshift Briefing${RST}"
+    echo -e "${DIM}$latest${RST}"
+    echo
+    cat "$latest"
+
+    # Also check for result files
+    result_dir="$NIGHTSHIFT_DIR/results"
+    if [ -d "$result_dir" ]; then
+      result_count=$(find "$result_dir" -name "*.md" -newer "$latest" 2>/dev/null | wc -l)
+      if [ "$result_count" -gt 0 ]; then
+        echo
+        echo -e "${G}$result_count agent(s) reported results:${RST}"
+        find "$result_dir" -name "*.md" -newer "$latest" 2>/dev/null | while read -r f; do
+          echo -e "  ${DIM}$(basename "$f")${RST}"
+        done
+      fi
+    fi
+    ;;
+
+  # ─── START DAEMON ─────────────────────────────────
+  start)
+    if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+      echo -e "${Y}Nightshift daemon already running (PID $(cat "$PID_FILE"))${RST}"
+      exit 0
+    fi
+
+    interval="${1:-3600}"  # Default: run every hour
+
+    echo -e "${M}${BOLD}Starting Nightshift daemon${RST}"
+    echo -e "  Interval: ${BOLD}${interval}s${RST}"
+
+    # Daemonize
+    (
+      echo $$ > "$PID_FILE"
+      while true; do
+        echo "[$(date -Is)] Running nightshift cycle" >> "$LOG_FILE"
+        "$0" run >> "$LOG_FILE" 2>&1 || true
+        sleep "$interval"
+      done
+    ) &
+
+    daemon_pid=$!
+    echo "$daemon_pid" > "$PID_FILE"
+    echo -e "${G}✓${RST} Daemon started (PID $daemon_pid)"
+    echo -e "  ${DIM}Log: $LOG_FILE${RST}"
+    ;;
+
+  # ─── STOP DAEMON ──────────────────────────────────
+  stop)
+    if [ -f "$PID_FILE" ]; then
+      pid=$(cat "$PID_FILE")
+      if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid"
+        rm -f "$PID_FILE"
+        echo -e "${R}✗${RST} Nightshift daemon stopped (was PID $pid)"
+      else
+        rm -f "$PID_FILE"
+        echo -e "${DIM}Daemon not running (stale PID file removed)${RST}"
+      fi
+    else
+      echo -e "${DIM}No daemon running.${RST}"
+    fi
+    ;;
+
+  # ─── STATUS ───────────────────────────────────────
+  status)
+    echo -e "${M}${BOLD}Nightshift Status${RST}"
+    echo
+
+    # Daemon
+    if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+      echo -e "  Daemon: ${G}running${RST} (PID $(cat "$PID_FILE"))"
+    else
+      echo -e "  Daemon: ${DIM}stopped${RST}"
+    fi
+
+    # Goals
+    goal_count=$(python3 -c "import json; print(len([g for g in json.load(open('$GOALS_FILE')) if g['enabled']]))" 2>/dev/null || echo 0)
+    echo -e "  Goals:  ${BOLD}$goal_count${RST} enabled"
+
+    # Briefings
+    briefing_count=$(find "$BRIEFING_DIR" -name "*.md" 2>/dev/null | wc -l)
+    echo -e "  Briefings: ${BOLD}$briefing_count${RST}"
+
+    # Last run
+    if [ -f "$LOG_FILE" ]; then
+      last_run=$(grep "Running nightshift" "$LOG_FILE" 2>/dev/null | tail -1 | grep -o '\[.*\]' || echo "never")
+      echo -e "  Last run: ${DIM}$last_run${RST}"
+    fi
+
+    # Night agents
+    night_agents=$(tmux list-windows -t "$SESSION" -F '#{window_name}' 2>/dev/null | grep "^night-" | wc -l || echo 0)
+    if [ "$night_agents" -gt 0 ]; then
+      echo -e "  Active night agents: ${Y}$night_agents${RST}"
+    fi
+    ;;
+
+  *)
+    echo "Usage: enigma nightshift [start|stop|status|goals|add|remove|run|briefing]"
+    ;;
+esac
