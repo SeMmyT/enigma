@@ -393,6 +393,31 @@ for s in data['skills']:
         return 1
       fi
       echo -e "${G}✓${RST} Installed skill ${BOLD}$sn${RST}"
+
+      # Increment install counter in registry
+      local registry_local="$(dirname "$(readlink -f "$0")")/../registry.json"
+      if [ -f "$registry_local" ] && command -v jq >/dev/null 2>&1; then
+        local tmp=$(mktemp)
+        jq --arg n "$sn" '(.skills[] | select(.name == $n) | .installs) += 1' \
+          "$registry_local" > "$tmp" 2>/dev/null && mv "$tmp" "$registry_local" || rm -f "$tmp"
+      fi
+      ;;
+    update|up)
+      local sn="$1"
+      if [ -z "$sn" ]; then
+        echo "Usage: enigma skills update <name>"
+        return 1
+      fi
+      if [ ! -d "$SKILLS_DIR/$sn" ]; then
+        echo -e "${R}Skill '$sn' not installed.${RST}"
+        return 1
+      fi
+      # Archive current, reinstall from registry
+      mkdir -p "$SKILLS_DIR/.archive/updated"
+      cp -r "$SKILLS_DIR/$sn" "$SKILLS_DIR/.archive/updated/$sn.$(date +%s)"
+      rm -rf "$SKILLS_DIR/$sn"
+      cmd_skills install "$sn"
+      echo -e "${G}✓${RST} Updated skill ${BOLD}$sn${RST} (previous version archived)"
       ;;
     remove|rm)
       local sn="$1"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# enigma-publish — Package a skill for the registry
+# enigma-publish — Package and register a skill
 # Usage: enigma publish <skill-name>
-# Validates, generates metadata, outputs registry entry
+# Validates, generates metadata, updates registry.json
 
 set -euo pipefail
 
@@ -9,6 +9,8 @@ G='\033[0;32m' R='\033[0;31m' Y='\033[0;33m' M='\033[0;35m'
 BOLD='\033[1m' DIM='\033[2m' RST='\033[0m'
 
 SKILLS_DIR="$HOME/.claude/skills"
+SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
+REGISTRY="$SCRIPT_DIR/../registry.json"
 name="${1:-}"
 
 if [ -z "$name" ]; then
@@ -24,55 +26,103 @@ if [ ! -f "$skill_md" ]; then
   exit 1
 fi
 
+command -v jq >/dev/null || { echo -e "${R}jq required${RST}"; exit 1; }
+
 echo -e "${M}${BOLD}Enigma Publish${RST} — packaging ${BOLD}$name${RST}"
 echo
 
-# Validate
+# ── Validate ──
 errors=0
 
-# Must have SKILL.md
 echo -e "  ${G}✓${RST} SKILL.md exists"
 
-# Check for secrets
+# Block on secrets
 if grep -rq "API_KEY\|SECRET\|PASSWORD\|TOKEN" "$skill_dir" --include="*.md" --include="*.sh" --include="*.py" --include="*.js" 2>/dev/null; then
-  echo -e "  ${R}✗${RST} Possible secrets detected — review before publishing"
+  echo -e "  ${R}✗${RST} Secrets detected — publishing blocked"
   errors=$((errors + 1))
 else
   echo -e "  ${G}✓${RST} No secrets detected"
 fi
 
-# Check file count
 file_count=$(find "$skill_dir" -type f | wc -l)
-echo -e "  ${G}●${RST} Files: $file_count"
-
-# Check size
 dir_size=$(du -sh "$skill_dir" 2>/dev/null | cut -f1)
-echo -e "  ${G}●${RST} Size: $dir_size"
+echo -e "  ${G}●${RST} Files: $file_count  Size: $dir_size"
 
-# Extract description from SKILL.md
-description=$(head -20 "$skill_md" | grep -v "^#" | grep -v "^$" | head -1 | sed 's/^> *//' || echo "$name")
-
-echo
-echo -e "  ${BOLD}Registry entry:${RST}"
-echo
-
-# Generate registry entry
-cat << JSONEOF
-    {
-      "name": "$name",
-      "author": "$(git config user.name 2>/dev/null || echo 'unknown')",
-      "description": "$description",
-      "repo": "https://github.com/YOUR-ORG/enigma-skills",
-      "path": "$name",
-      "version": "1.0.0",
-      "tags": [],
-      "installs": 0
-    }
-JSONEOF
-
-echo
 if [ "$errors" -gt 0 ]; then
-  echo -e "  ${R}$errors issue(s) found. Fix before publishing.${RST}"
-else
-  echo -e "  ${G}Ready to publish.${RST} Add the entry above to registry.json."
+  echo -e "\n  ${R}$errors issue(s) found. Fix before publishing.${RST}"
+  exit 1
 fi
+
+# ── Extract metadata ──
+description=$(head -20 "$skill_md" | grep -v "^#" | grep -v "^---" | grep -v "^$" | head -1 | sed 's/^> *//' || echo "$name")
+author=$(git config user.name 2>/dev/null || echo 'semmy')
+
+# ── Auto-detect tags from SKILL.md content ──
+tags=""
+content=$(cat "$skill_md" | tr '[:upper:]' '[:lower:]')
+declare -A tag_map=(
+  [research]="rozvidka scout probe indra"
+  [testing]="test tdd red-green-refactor"
+  [debugging]="debug bug systematic-debugging"
+  [planning]="writing-plans spec architect implementation plan"
+  [security]="skill-armor security scanner injection"
+  [writing]="humanizer editing tone natural-writing"
+  [visual]="dither print-ready screenshot image-diff"
+  [browser]="browser chrome cdp resurf playwright"
+  [training]="dpo sandwich-protocol mirror self-training"
+  [product]="dream-coil competitor roadmap dream"
+  [pdf]="pdf bombardier ndp a4"
+  [infra]="docker container deploy health-check ssh"
+  [maintenance]="housekeeping sweep cleanup archive"
+  [git]="commit repo branch git"
+  [cli]="cli command subcommand terminal"
+)
+
+detected_tags=()
+for tag in "${!tag_map[@]}"; do
+  for keyword in ${tag_map[$tag]}; do
+    if echo "$content" | grep -q "$keyword"; then
+      detected_tags+=("$tag")
+      break
+    fi
+  done
+done
+
+# Deduplicate and format
+tags_json=$(printf '%s\n' "${detected_tags[@]}" | sort -u | jq -R . | jq -s .)
+
+echo -e "  ${G}●${RST} Tags: $(echo "$tags_json" | jq -r 'join(", ")')"
+
+# ── Check if already in registry ──
+existing=$(jq -r --arg n "$name" '.skills[] | select(.name == $n) | .version' "$REGISTRY" 2>/dev/null || echo "")
+
+if [ -n "$existing" ]; then
+  # Update existing entry
+  echo -e "  ${Y}●${RST} Updating existing entry (was v$existing)"
+
+  # Bump patch version
+  IFS='.' read -r major minor patch <<< "$existing"
+  new_version="$major.$minor.$((patch + 1))"
+
+  tmp=$(mktemp)
+  jq --arg n "$name" --arg d "$description" --arg v "$new_version" --argjson t "$tags_json" \
+    '(.skills[] | select(.name == $n)) |= (.description = $d | .version = $v | .tags = $t)' \
+    "$REGISTRY" > "$tmp" && mv "$tmp" "$REGISTRY"
+
+  echo -e "  ${G}✓${RST} Updated to v$new_version"
+else
+  # Add new entry
+  new_version="1.0.0"
+  tmp=$(mktemp)
+  jq --arg n "$name" --arg a "$author" --arg d "$description" --argjson t "$tags_json" \
+    '.skills += [{"name": $n, "author": $a, "description": $d, "repo": "https://github.com/semmy-gh/enigma-skills", "path": $n, "version": "1.0.0", "tags": $t, "installs": 0}] | .updated = (now | strftime("%Y-%m-%d"))' \
+    "$REGISTRY" > "$tmp" && mv "$tmp" "$REGISTRY"
+
+  echo -e "  ${G}✓${RST} Added to registry as v$new_version"
+fi
+
+# Update registry timestamp
+tmp=$(mktemp)
+jq '.updated = (now | strftime("%Y-%m-%d"))' "$REGISTRY" > "$tmp" && mv "$tmp" "$REGISTRY"
+
+echo -e "\n  ${G}${BOLD}Published.${RST} Registry updated."

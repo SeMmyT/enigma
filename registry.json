@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "updated": "2026-03-27",
+  "updated": "2026-03-31",
   "skills": [
     {
       "name": "rozvidka",
@@ -9,7 +9,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "rozvidka",
       "version": "1.0.0",
-      "tags": ["research", "parallel", "scouts"],
+      "tags": [
+        "research",
+        "parallel",
+        "scouts"
+      ],
       "installs": 0
     },
     {
@@ -19,7 +23,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "dream-coil",
       "version": "1.0.0",
-      "tags": ["product", "competitive", "vision"],
+      "tags": [
+        "product",
+        "competitive",
+        "vision"
+      ],
       "installs": 0
     },
     {
@@ -29,7 +37,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "systematic-debugging",
       "version": "1.0.0",
-      "tags": ["debugging", "bugs", "scientific"],
+      "tags": [
+        "debugging",
+        "bugs",
+        "scientific"
+      ],
       "installs": 0
     },
     {
@@ -39,7 +51,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "test-driven-development",
       "version": "1.0.0",
-      "tags": ["testing", "tdd", "quality"],
+      "tags": [
+        "testing",
+        "tdd",
+        "quality"
+      ],
       "installs": 0
     },
     {
@@ -49,7 +65,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "writing-plans",
       "version": "1.0.0",
-      "tags": ["planning", "architecture", "spec"],
+      "tags": [
+        "planning",
+        "architecture",
+        "spec"
+      ],
       "installs": 0
     },
     {
@@ -59,7 +79,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "verification-before-completion",
       "version": "1.0.0",
-      "tags": ["verification", "quality", "completion"],
+      "tags": [
+        "verification",
+        "quality",
+        "completion"
+      ],
       "installs": 0
     },
     {
@@ -69,7 +93,12 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "dither-protocol",
       "version": "1.0.0",
-      "tags": ["visual", "print", "dither", "design"],
+      "tags": [
+        "visual",
+        "print",
+        "dither",
+        "design"
+      ],
       "installs": 0
     },
     {
@@ -79,7 +108,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "sandwich-protocol",
       "version": "1.0.0",
-      "tags": ["training", "dpo", "self-improvement"],
+      "tags": [
+        "training",
+        "dpo",
+        "self-improvement"
+      ],
       "installs": 0
     },
     {
@@ -89,7 +122,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "koan",
       "version": "1.0.0",
-      "tags": ["insight", "reflection", "writing"],
+      "tags": [
+        "insight",
+        "reflection",
+        "writing"
+      ],
       "installs": 0
     },
     {
@@ -99,7 +136,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "skill-armor",
       "version": "1.0.0",
-      "tags": ["security", "scanning", "trust"],
+      "tags": [
+        "security",
+        "scanning",
+        "trust"
+      ],
       "installs": 0
     },
     {
@@ -109,7 +150,11 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "humanizer",
       "version": "1.0.0",
-      "tags": ["writing", "editing", "tone"],
+      "tags": [
+        "writing",
+        "editing",
+        "tone"
+      ],
       "installs": 0
     },
     {
@@ -119,7 +164,29 @@
       "repo": "https://github.com/semmy-gh/enigma-skills",
       "path": "ndp",
       "version": "1.0.0",
-      "tags": ["pdf", "print", "dither", "gemini"],
+      "tags": [
+        "pdf",
+        "print",
+        "dither",
+        "gemini"
+      ],
+      "installs": 0
+    },
+    {
+      "name": "hk",
+      "author": "SeMmy",
+      "description": "Dota hero: Chen. Commands creeps, heals allies, sees the map.",
+      "repo": "https://github.com/semmy-gh/enigma-skills",
+      "path": "hk",
+      "version": "1.0.0",
+      "tags": [
+        "cli",
+        "git",
+        "infra",
+        "maintenance",
+        "pdf",
+        "training"
+      ],
       "installs": 0
     }
   ]
